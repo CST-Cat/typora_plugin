@@ -35,6 +35,40 @@ npm run dev                                 # Development mode
 npm run sync                                # Watch plugin/ for changes, sync to Typora install dir
 npm run serve                               # Sync + auto-restart Typora via JSON-RPC
 npm run rpc                                 # JSON-RPC connection to running Typora
+
+# macOS port
+npm run build:macos                         # Build plugin/macos/entry.bundle.js
+npm run test:macos                          # Run macOS helper/runtime tests
+```
+
+## macOS Port Development Notes
+
+The active macOS fork workspace is `/Users/cat/Documents/typora_plugin`. Do not continue feature work in the old nested workspace at `/Users/cat/Documents/typora-plugin/typora_plugin/typora_plugin`; treat it as a read-only reference unless a migration task explicitly asks for it.
+
+Keep upstream plugin sources as close to `obgnail/typora_plugin` as possible. macOS-only behavior should live in the macOS compatibility layer first: `plugin/macos/adapters/`, `plugin/macos/shared-shims.js`, `plugin/macos/helper/server.js`, or `develop/build/macos-bundle.mjs`. Avoid editing ordinary plugin entry files for WebKit/macOS quirks when an adapter or shim can carry the difference.
+
+Migration pitfall: adapter JavaScript is not the whole macOS change. Some adapters only set body classes, CSS variables, or inline hooks, while the actual visual correction lives in companion styles under `plugin/global/styles/` or component stylesheet loading under `plugin/global/core/components/`. If the JS adapter is migrated without those style changes, the logs can still show that the adapter loaded, but UI placement will stay wrong. The observed example was `window_tab` and `markdownlint`: the tab adapter set `body.plugin-window-tab-macos` and CSS variables, and the markdownlint adapter adjusted panel behavior, but the new fork initially missed the macOS-specific rules in `window_tab.css` and `markdownlint.css`, so tabs and syntax hint markers used upstream positioning.
+
+`plugin/macos/entry.bundle.js` is generated output and is intentionally ignored by git. Rebuild it with `cd develop && npm run build:macos`; do not hand-edit it.
+
+After macOS runtime or adapter changes, use the local verification loop:
+
+```bash
+cd /Users/cat/Documents/typora_plugin/develop
+npm run build:macos
+npm run test:macos
+npm test
+cd ..
+./install_macos.sh
+```
+
+The installer copies `plugin/` into `~/Library/Application Support/abnerworks.Typora/plugins/typora_plugin/`, writes a random helper port/token to `plugin/macos/helper/connection.json`, loads the user LaunchAgent `io.github.obgnail.typora-plugin-helper`, and injects the macOS loader into Typora's `TypeMark` page. Restart Typora after installing so the WebKit page loads the new bundle.
+
+For runtime checks, prefer concrete system evidence:
+
+```bash
+launchctl print gui/$(id -u)/io.github.obgnail.typora-plugin-helper
+lsof -nP -iTCP -sTCP:LISTEN | grep typora-plugin-helper
 ```
 
 ## Architecture

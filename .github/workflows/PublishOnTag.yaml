@@ -12,6 +12,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
+      - name: Use Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          cache: 'npm'
+          cache-dependency-path: develop/package-lock.json
+
+      - name: Build macOS bundle
+        working-directory: ./develop
+        run: |
+          npm ci
+          npm run build:macos
+
       - name: Get Latest Tag
         id: get_latest_tag
         run: |
@@ -26,19 +39,32 @@ jobs:
           VERSION_JSON="plugin/bin/version.json"
           PLUGIN_VERSION="${{ steps.get_latest_tag.outputs.tag }}"
           ZIP_NAME="${PLUGIN_NAME}@v${PLUGIN_VERSION}.zip"
+          MACOS_ZIP_NAME="${PLUGIN_NAME}-macos@v${PLUGIN_VERSION}.zip"
           PUBLISHED_AT=$(date -u +'%Y-%m-%dT%H:%M:%SZ')
 
           echo "Creating $VERSION_JSON"
           echo "{ \"tag_name\": \"${PLUGIN_VERSION}\", \"name\": \"${PLUGIN_VERSION}\", \"published_at\": \"${PUBLISHED_AT}\" }" > $VERSION_JSON
 
           echo "Creating zip archive: $ZIP_NAME"
-          zip -r "$ZIP_NAME" plugin/
+          zip -r "$ZIP_NAME" plugin/ -x 'plugin/macos/*'
+          echo "Creating macOS zip archive: $MACOS_ZIP_NAME"
+          zip -r "$MACOS_ZIP_NAME" \
+            plugin/ \
+            install_macos.sh \
+            uninstall_macos.sh \
+            INSTALL_macos.md \
+            README-macos-beta.md
+          sha256sum "$ZIP_NAME" "$MACOS_ZIP_NAME" > SHA256SUMS.txt
           echo "zip_name=$ZIP_NAME" >> $GITHUB_OUTPUT
-          echo "Zip file created: $ZIP_NAME"
+          echo "macos_zip_name=$MACOS_ZIP_NAME" >> $GITHUB_OUTPUT
+          echo "Zip files created: $ZIP_NAME, $MACOS_ZIP_NAME"
 
       - name: Create Release
         uses: softprops/action-gh-release@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          files: ${{ steps.package_plugin.outputs.zip_name }}
+          files: |
+            ${{ steps.package_plugin.outputs.zip_name }}
+            ${{ steps.package_plugin.outputs.macos_zip_name }}
+            SHA256SUMS.txt

@@ -248,8 +248,21 @@ class utils {
     let called = false
     return function (...args) {
       if (!called) {
-        called = true
-        result = fn.apply(this, args)
+        try {
+          called = true
+          result = fn.apply(this, args)
+          if (result?.then) {
+            result = result.catch(error => {
+              called = false
+              result = undefined
+              throw error
+            })
+          }
+        } catch (error) {
+          called = false
+          result = undefined
+          throw error
+        }
       }
       return result
     }
@@ -736,7 +749,13 @@ class utils {
   static joinPluginPath = (...paths) => PATH.join(this.getDirname(), ...paths)
   static resolvePluginPath = (...paths) => PATH.resolve(this.getDirname(), ...paths)
   static getUserSpaceFile = (file = "") => this.joinPluginPath("./plugin/global/user_space", file)
-  static require = (...paths) => require(this.joinPluginPath(...paths))
+  static require = (...paths) => {
+    const absolutePath = this.joinPluginPath(...paths)
+    if (typeof window !== "undefined" && window.__TP_MACOS__?.requirePlugin) {
+      return window.__TP_MACOS__.requirePlugin(absolutePath, paths)
+    }
+    return require(absolutePath)
+  }
 
   static readFiles = async files => Promise.all(files.map(file => FS_EXTRA.readFile(file, "utf-8").catch(() => undefined)))
   static existPath = async path => FS_EXTRA.access(path).then(() => true).catch(() => false)
@@ -940,6 +959,10 @@ class utils {
   static parseMarkdownInline = (content, options = {}) => this.getMarkdownIt().parseInline(content, options)
 
   static fetch = async (url, { proxy = "", timeout = 3 * 60 * 1000, ...args } = {}) => {
+    if (typeof window !== "undefined" && window.__TP_MACOS__) {
+      const signal = timeout ? AbortSignal.timeout(timeout) : undefined
+      return window.fetch(url, { signal, ...args })
+    }
     let signal, agent
     if (timeout) {
       signal = AbortSignal.timeout(timeout)
@@ -974,6 +997,13 @@ class utils {
   }
 
   static getRecentFiles = async () => {
+    if (window.__TP_MACOS__?.rpc) {
+      const recent = await window.__TP_MACOS__.rpc("typora.recentFiles").catch(() => null)
+      if (recent?.files?.length || recent?.folders?.length) {
+        return { files: recent.files || [], folders: recent.folders || [] }
+      }
+    }
+
     const recent = await JSBridge.invoke("setting.getRecentFiles")
     const ret = typeof recent === "string" ? JSON.parse(recent || "{}") : (recent || {})
     const { files = [], folders = [] } = ret

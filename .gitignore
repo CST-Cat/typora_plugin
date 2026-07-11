@@ -3,5 +3,6 @@
 /.vscode
 /temp
 /develop/node_modules
+/plugin/macos/entry.bundle.js
 /plugin/bin/version.json
 /plugin/global/user_styles/*.css
